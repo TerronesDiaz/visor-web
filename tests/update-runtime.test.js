@@ -349,3 +349,45 @@ test('lee las capacidades del actualizador instalado', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+test('solo recarga PHP y JS con la misma base firmada y sin migraciones pendientes', () => withRoot('terrones-web-', root => {
+  const webBase = 'a'.repeat(64);
+  const current = { version: '2026.10.30.1', requiredMigrations: ['inicial'] };
+  const feed = requiredMigrations => writeSignedPosFeed(root, { current, extra: { webBase, requiredMigrations } });
+  writeUpdaterFeatures(root, ['visor-abierto', 'ligera']);
+  const key = feed(['inicial']);
+  const dir = path.join(root, 'app', 'deploy', 'local');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'web-base');
+  assert.equal(getStatus('3.3.2', root, key).web, false);
+  fs.writeFileSync(file, 'b'.repeat(64));
+  assert.equal(getStatus('3.3.2', root, key).web, false);
+  fs.writeFileSync(file, webBase);
+  assert.equal(getStatus('3.3.2', root, key).web, true);
+  assert.equal(getStatus('3.3.2', root, feed(['inicial', 'nueva'])).web, false);
+}));
+
+for (const healthy of [true, false]) {
+  test('recarga web ' + (healthy ? 'confirma la revisión' : 'revierte si falla HTTP'), () => withRoot('terrones-web-', async root => {
+    const { activate } = require('../web-update');
+    const dir = path.join(root, 'updates');
+    fs.mkdirSync(dir);
+    const file = path.join(dir, 'current.json');
+    const installed = { version: '2026.12.19.2', sourceGtids: { tunkitos: 'x' } };
+    fs.writeFileSync(file, JSON.stringify(installed));
+    const manifest = { version: '2026.12.19.3', package: { sha256: 'test' } };
+    const tx = { image: 'terrones-pos-app:' + manifest.version, oldImage: 'sha256:' + '1'.repeat(64), volume: 'b'.repeat(64), revision: 'c'.repeat(40) };
+    const events = [];
+    const promise = activate(root, installed, manifest, tx, {
+      run: async (_, action) => events.push(action),
+      tag: async (command, source, target) => { assert.equal(command, 'tag'); if (target.endsWith(':local')) events.push(source); },
+      ping: async revision => { assert.equal(revision, tx.revision); if (!healthy) throw new Error('HTTP'); },
+    });
+    if (healthy) await promise;
+    else await assert.rejects(promise, /HTTP/);
+    assert.deepEqual(events, healthy ? ['activate', tx.image, 'clean'] : ['activate', 'rollback', tx.oldImage]);
+    const result = JSON.parse(fs.readFileSync(file));
+    assert.equal(result.version, healthy ? manifest.version : installed.version);
+    assert.deepEqual(result.sourceGtids, installed.sourceGtids);
+    assert.equal(fs.existsSync(path.join(dir, 'web-pending.json')), false);
+  }));
+}

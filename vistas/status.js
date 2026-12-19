@@ -125,7 +125,8 @@ function describePlan(update) {
   } else {
     parts.push('Espera a que alguien pulse Instalar actualización.');
   }
-  if (update.light) parts.push('No cambia la base de datos: se puede seguir vendiendo mientras se prepara y el POS se reinicia unos segundos al final.');
+  if (update.web) parts.push('Solo se recargará la pantalla. Guarda cualquier captura pendiente.');
+  else if (update.light) parts.push('No cambia la base de datos: se puede seguir vendiendo mientras se prepara y el POS se reinicia unos segundos al final.');
   else if (update.available.pos) parts.push('El POS no se podrá usar mientras se instala (de 5 a 10 minutos).');
   if (update.available.visor) parts.push('El visor se cerrará un momento para actualizarse y se abrirá solo.');
   return parts.join(' ');

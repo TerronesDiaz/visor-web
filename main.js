@@ -681,7 +681,7 @@ async function waitForUpdate({ expectLight = false } = {}) {
 }
 
 function assertNoUpdateRunning() {
-  if (updateRuntime.updateActivity().active) throw new Error('Hay una actualización en curso; espera a que termine.');
+  if (updateInstallPending || updateRuntime.updateActivity().active) throw new Error('Hay una actualización en curso; espera a que termine.');
 }
 
 async function followUpdateInWindow(options = {}) {
@@ -714,7 +714,7 @@ async function followUpdateInWindow(options = {}) {
 // Shared by the Install button and by automatic releases. Refuses before asking or
 // closing anything, so the POS is never interrupted for an update that cannot run.
 async function startInstall({ automatic = false } = {}) {
-  if (updateInstallPending) throw new Error('Ya se está solicitando una actualización.');
+  if (updateInstallPending || profileOperationPending) throw new Error('Ya se está solicitando una actualización.');
   updateInstallPending = true;
   try {
     const check = await updateRuntime.preflight({ visorVersion: app.getVersion(), checkDatabase: checkActiveDatabase });
@@ -722,6 +722,7 @@ async function startInstall({ automatic = false } = {}) {
     // An updater registered before 2026.11.01.4 waits for the visor to exit first.
     const visorOpen = updateRuntime.updaterFeatures().includes('visor-abierto');
     const light = visorOpen && check.status.light;
+    const web = light && check.status.web;
     if (!automatic) {
       const modalVisible = await posSaleInProgress({ modalOnly: true });
       const visorStep = check.status.available.visor
@@ -735,10 +736,11 @@ async function startInstall({ automatic = false } = {}) {
         title: 'Instalar actualización',
         message: modalVisible
           ? 'Hay una ventana de cobro abierta.'
+          : web ? 'Se recargará la pantalla actual.'
           : (light
             ? 'Terrones POS se reiniciará unos segundos al final.'
             : (visorOpen ? 'Terrones POS no se podrá usar durante la actualización.' : 'La actualización cerrará Terrones POS durante unos minutos.')),
-        detail: (light
+        detail: web ? 'Guarda tu captura antes de continuar. Los servicios seguirán en ejecución.' : (light
           ? 'Esta versión no cambia la base de datos: puedes seguir vendiendo mientras se prepara. Al final el POS se reinicia unos segundos; termina o cancela el cobro que tengas abierto cuando aparezca el aviso.'
           : 'Cancela cualquier cobro o abono en curso y confirma que no hay una venta editándose antes de continuar.\n\n'
             + (visorOpen
@@ -750,6 +752,13 @@ async function startInstall({ automatic = false } = {}) {
         updateInstallPending = false;
         return { canceled: true };
       }
+    }
+    if (web) {
+      if (automatic) updateRuntime.recordAutoAttempt(check.status.key);
+      await require('./web-update').install(localRuntime.runtimePaths(), check.status, async () =>
+        quitting || await posSaleInProgress() || (automatic && !bootPromise && powerMonitor.getSystemIdleTime() < updateRuntime.AUTO_IDLE_SECONDS));
+      updateInstallPending = false;
+      return { web: true, triggered: true };
     }
     const requestedAt = new Date().toISOString();
     const result = await updateRuntime.requestInstall({
@@ -793,6 +802,11 @@ async function posSaleInProgress({ modalOnly = false } = {}) {
 // Runs the request that startInstall accepted: closes the visor for an old updater, or
 // follows the update in this window.
 function continueInstall(result) {
+  if (result.web) {
+    if (statusWindow && !statusWindow.isDestroyed()) statusWindow.close();
+    if (mainWindow && !mainWindow.contents.isDestroyed()) mainWindow.contents.reloadIgnoringCache();
+    return;
+  }
   if (!result.visorOpen) {
     showUpdateProgress(result.version, result.requestedAt);
     logger.info('Actualización verificada solicitada; cerrando el visor.');
@@ -815,6 +829,7 @@ async function installAutomaticUpdateAtStartup() {
     if (!updateRuntime.autoInstallDecision(status, { atStartup: true, snoozedKey: autoSnoozedKey }).install) return 'continue';
     key = status.key;
     const result = await startInstall({ automatic: true });
+    if (result.web) return 'continue';
     if (!result.visorOpen) {
       showUpdateProgress(result.version, result.requestedAt);
       setTimeout(() => app.quit(), 500);
@@ -847,6 +862,7 @@ function showAutoUpdatePrompt(status) {
   autoPrompt = {
     key: status.key,
     seconds: 60,
+    web: status.web,
     version: [status.available.pos ? `Terrones POS ${status.available.pos}` : '', status.available.visor ? `visor ${status.available.visor}` : ''].filter(Boolean).join(' y '),
     notes: status.notes || '',
     light: Boolean(status.light) && updateRuntime.updaterFeatures().includes('visor-abierto'),

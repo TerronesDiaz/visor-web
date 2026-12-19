@@ -265,6 +265,7 @@ async function ensureLocalRuntime(report = () => {}) {
   const active = runtimePaths(activeId);
   if (!fs.existsSync(active.compose) || !fs.existsSync(active.env)) throw new Error(`Instalación local incompleta para ${active.profile.displayName}.`);
   await ensureDocker(report);
+  await require('./web-update').recover(runtimeRoot());
   for (const profile of installed) {
     const paths = runtimePaths(profile.id);
     if (fs.existsSync(paths.env)) {
