@@ -238,6 +238,13 @@ function updateActivity(root = rootPath(), now = Date.now()) {
   return { active: waiting, stale: !waiting, request, progress, light };
 }
 
+function compatibleWebBase(root, manifest) {
+  if (!/^[a-f0-9]{64}$/.test(manifest?.webBase)) return false;
+  try {
+    return fs.readFileSync(path.join(root, 'app', 'deploy', 'local', 'web-base'), 'utf8').trim() === manifest.webBase;
+  } catch { return false; }
+}
+
 function getStatus(visorVersion, root = rootPath(), publicKeyFile = path.join(__dirname, 'update-public-key.xml')) {
   const paths = pathsFor(root);
   const installed = readJson(paths.current, {});
@@ -291,6 +298,7 @@ function getStatus(visorVersion, root = rootPath(), publicKeyFile = path.join(__
     mode,
     // The POS part can install without stopping the sale for more than a few seconds.
     light,
+    web: light && !visorAvailable && compatibleWebBase(root, posFeed.manifest),
     auto: { attempts, blocked },
     publishedAt: (posAvailable && posFeed.manifest.publishedAt) || (visorAvailable && visorFeed.manifest.publishedAt) || null,
     notes: [posAvailable ? posFeed.manifest.notes : '', visorAvailable ? visorFeed.manifest.notes : ''].filter(Boolean).join('\n\n'),
@@ -383,5 +391,5 @@ async function requestInstall({ visorVersion, visorExecutable, visorOpen = false
 module.exports = {
   AUTO_IDLE_SECONDS, AUTO_MAX_ATTEMPTS, INSTALL_PHASES, autoInstallDecision, compareVersions, getStatus, hasNewMigrations,
   installMode, pathsFor, preflight, publicKeyFromXml, readVerifiedFeed, recordAutoAttempt, requestInstall,
-  updateActivity, updaterFeatures,
+  updateActivity, updaterFeatures, writeJsonAtomic, compatibleWebBase,
 };
