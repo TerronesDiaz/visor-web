@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { promisify } = require('util');
 const exec = promisify(require('child_process').execFile);
-const { pathsFor, writeJsonAtomic, readVerifiedFeed, hasNewMigrations } = require('./update-runtime');
+const { pathsFor, writeJsonAtomic, readVerifiedFeed, hasNewMigrations, compatibleWebBase, compareVersions } = require('./update-runtime');
 
 const options = { windowsHide: true, timeout: 180000 };
 async function docker(...args) {
@@ -98,6 +98,7 @@ async function install(paths, status, busy) {
   const m = feed.manifest;
   if (!feed.ok || !status.web || m.version !== status.available.pos || !/^\d{4}\.\d{2}\.\d{2}\.\d+$/.test(m.version)
       || !/^[a-f0-9]{40}$/.test(m.cloud?.revision) || !/^[a-f0-9]{64}$/.test(m.webBase)
+      || !compatibleWebBase(root, m) || compareVersions(m.version, installed.version) <= 0
       || hasNewMigrations(m, installed) || fs.existsSync(files.request) || fs.existsSync(journal(root))) {
     throw new Error('Cambió la actualización disponible. Vuelve a comprobar la versión.');
   }

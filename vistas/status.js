@@ -181,7 +181,7 @@ function renderUpdates(update) {
   byId('visorInstalled').textContent = update.installed.visor;
   byId('availableVersions').textContent = pending ? names : 'Nada pendiente';
   byId('availableMode').textContent = pending
-    ? `${update.mode === 'auto' ? 'Automática' : 'Manual'} · ${update.light ? 'ligera' : (update.available.pos ? 'completa' : 'solo el visor')}`
+    ? `${update.mode === 'auto' ? 'Automática' : 'Manual'} · ${update.web ? 'recarga de pantalla' : update.light ? 'ligera' : (update.available.pos ? 'completa' : 'solo el visor')}`
     : '—';
   renderHistory(update.history || []);
 }

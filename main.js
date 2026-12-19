@@ -28,6 +28,7 @@ let statusWindow = null;
 let bootPromise = null;
 let importPromise = null;
 let updateInstallPending = false;
+let applyingWebUpdate = false;
 // Automatic releases: the prompt on screen, and the release the cashier postponed.
 let autoPromptWindow = null;
 let autoPrompt = null;
@@ -755,8 +756,18 @@ async function startInstall({ automatic = false } = {}) {
     }
     if (web) {
       if (automatic) updateRuntime.recordAutoAttempt(check.status.key);
-      await require('./web-update').install(localRuntime.runtimePaths(), check.status, async () =>
-        quitting || await posSaleInProgress() || (automatic && !bootPromise && powerMonitor.getSystemIdleTime() < updateRuntime.AUTO_IDLE_SECONDS));
+      const contents = mainWindow?.contents;
+      let typing = false;
+      const markInput = () => { typing = true; };
+      contents?.on('before-input-event', markInput);
+      applyingWebUpdate = true;
+      try {
+        await require('./web-update').install(localRuntime.runtimePaths(), check.status, async () =>
+          quitting || typing || await posSaleInProgress());
+      } finally {
+        applyingWebUpdate = false;
+        contents?.removeListener('before-input-event', markInput);
+      }
       updateInstallPending = false;
       return { web: true, triggered: true };
     }
@@ -974,6 +985,7 @@ app.on("activate", () => {
 let printerShutdownPending = false;
 let printerShutdownFinished = false;
 app.on('before-quit', (event) => {
+  if (applyingWebUpdate) { event.preventDefault(); return; }
   quitting = true;
   if (printerShutdownFinished || !printProcess) return;
   event.preventDefault();
